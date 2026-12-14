@@ -8,6 +8,9 @@ for sim_name in "$@"; do
     sim_dir="out/$sim_name/"
     sim_file="$sim_name.inp"
 
+    # inputs not on the volume are taken from the image
+    [ -f "$sim_file" ] || sim_file="/pic/inputfiles/$sim_file"
+
     # create output directory for simulation data
     mkdir -p $sim_dir 2> /dev/null 
 

@@ -4,9 +4,14 @@ A workflow for space plasma physics on Apache Airflow. The workflow is implement
 ## Description
 We provide a DAG to execute Particle-in-Cell simulation, using the [SputniPIC](https://github.com/KTH-HPC/sputniPIC) space plasma simulation software.
 
-![PIC DAG in Apache Airflow UI](screenshot_workflow.png "Screenshot of the DAG in Apache Airflow")
+![PIC DAG](screenshot_workflow.png "The PIC DAG")
 
-*The PIC DAG, as presented in the Apache Airflow UI*
+*The PIC DAG*
+
+- `prepare_inputs` creates one output directory and configuration file per simulation;
+- `pic-worker [ ]` runs the simulations, one mapped task per simulation (`list_inputs` lists them);
+- `track-and-classify` is a sensor that, every minute until the end of the workflow, reports the progress of the simulations and classifies the trajectories of the tracked particles (k-means), see `docker/ml/`;
+- `clean` removes the simulation output once all simulations are done.
 
 ## Quickstart
 

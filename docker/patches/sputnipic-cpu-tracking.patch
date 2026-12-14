@@ -1,0 +1,46 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 90d78c8..c679e3e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -36,6 +36,7 @@ set(CXX_SRC
+     src/Basic.cpp
+     src/BC.cpp
+     src/RW_IO.cpp
++    src/Tracking.cpp
+     src/MaxwellSolver.cpp
+     src/ConfigFile.cpp
+     src/Alloc.cpp
+diff --git a/src/sputniPIC_CPU.cpp b/src/sputniPIC_CPU.cpp
+index b45bb7f..2a7351d 100644
+--- a/src/sputniPIC_CPU.cpp
++++ b/src/sputniPIC_CPU.cpp
+@@ -38,6 +38,7 @@
+ #include "Timing.h"
+ // Read and output operations
+ #include "RW_IO.h"
++#include "Tracking.h"
+ 
+ #include <omp.h>
+ #include <mpi.h>
+@@ -228,6 +229,21 @@ int main(int argc, char **argv){
+         // timer for sorting
+ 	time0 = timer(&average[0], &variance[0], &cycle_time[0], time0, cycle);
+ 
++        // particle tracking: select the tracked particles when tracking starts,
++        // then save their positions at every cycle
++        if (param.track_particles && cycle == param.tracking_start_cycle) {
++            for (int is = 0; is < param.ns; is++) {
++                find_and_toggle_track_particles(&param, &part[is]);
++            }
++        }
++        if (param.track_particles
++              && cycle >= param.tracking_start_cycle
++              && cycle <= param.tracking_end_cycle) {
++            for (int is = 0; is < param.ns; is++) {
++                saveParticlePositions(&param, &part[is], cycle, is);
++            }
++        }
++
+         // #pragma omp parallel for // only if use mover_PC_V
+         for (int is=0; is < param.ns; is++){
+             mover_PC(&part[is],&field,&grd,&param);

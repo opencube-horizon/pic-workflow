@@ -1,18 +1,20 @@
 from airflow.sdk import task, dag, task_group, Param, get_current_context
+from airflow.sdk import PokeReturnValue
 from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
-from airflow.sensors.base import PokeReturnValue
 from datetime import datetime
 from kubernetes.client import models as k8s
 from airflow.sdk.execution_time.task_runner import RuntimeTaskInstance
 
 PVC_NAME = 'pvc-pic' # CHANGE ME
-IMAGE_NAME = 'gabinsc/sputnipic:latest' # CHANGE ME
+IMAGE_NAME = 'gabinsc/sputnipic:with-ml' # CHANGE ME
 
 MOUNT_PATH = '/data'
 VOLUME_KEY  = 'volume-pic'
 
+CLASSIFY_EVERY = 60 # seconds between two trajectory classifications (tracker poke interval)
+
 params = {
-    'inputlist': ['GEM_2D', 'GEM_3D', 'GEM_3D_small'],
+    'inputlist': ['GEM_2D', 'GEM_3D', 'GEM_3D_small', 'GEM_2D_tracking'],
 }
 
 @task
@@ -40,6 +42,7 @@ def pic():
     container = k8s.V1Container(
         name='pic-container',
         image=IMAGE_NAME,
+        image_pull_policy='Always',
         working_dir=MOUNT_PATH,
 
         volume_mounts=[volume_mount]
@@ -64,9 +67,10 @@ def pic():
         cmds = ['/pic/sputniPIC'],
     ).expand(arguments=list_inputs())
 
-    # 2b - Track the progress of all simulations
-    @task.sensor(poke_interval=5, mode='reschedule')
-    def tracker(dag_run):
+    # 2b - Track the progress of all simulations; at each poke, classify electron
+    #      trajectories (ML) in a pod, its output goes to this task's log
+    @task.sensor(task_id='track-and-classify', poke_interval=CLASSIFY_EVERY, mode='reschedule')
+    def tracker(dag_run, params=None):
         # fix for Airflow 3
         res = RuntimeTaskInstance.get_task_states(dag_run.dag_id, run_ids=[dag_run.run_id], task_ids=['clean'])
 
@@ -77,6 +81,21 @@ def pic():
             # if the state is not `None`, it means that all workers are done
             if state is not None:
                 return PokeReturnValue(is_done=True)
+
+        # simulations are running: report progress, and classify trajectories
+        classify = KubernetesPodOperator(
+            task_id='classify',
+            full_pod_spec=full_pod_spec,
+
+            cmds = ['/pic/scripts/tracker.py'],
+            arguments = params['inputlist'],
+            reattach_on_restart = False,
+        )
+        try:
+            classify.execute(get_current_context())
+        except Exception as e:
+            # a failed classification should not stop the tracking
+            print(f'classification failed: {e}')
 
         return PokeReturnValue(is_done=False)
 
